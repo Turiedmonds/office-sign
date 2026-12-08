@@ -1,0 +1,46 @@
+name: E1002 low-power candidate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'firmware/prepare_candidate.py'
+      - '.github/workflows/e1002-firmware.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch original firmware source
+        run: git clone --branch 3.3.2 --depth 1 --recurse-submodules https://github.com/OpenDisplay/Firmware_Unified.git upstream
+      - name: Apply candidate
+        run: |
+          cd upstream
+          python3 ../firmware/prepare_candidate.py
+          git diff
+      - name: Build and verify configuration
+        shell: bash
+        run: |
+          cd upstream
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh"
+          OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+          cfg=targets/esp32-idf/build/s3-n16r8/sdkconfig
+          for key in CONFIG_PM_ENABLE CONFIG_FREERTOS_USE_TICKLESS_IDLE CONFIG_BT_CTRL_MODEM_SLEEP CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP; do
+            grep -Fx "$key=y" "$cfg"
+          done
+          mkdir -p ../candidate
+          cp release/opendisplay-s3-n16r8-app.bin ../candidate/
+          cp "$cfg" ../candidate/sdkconfig.txt
+          git diff > ../candidate/source.patch
+          git rev-parse HEAD > ../candidate/upstream-commit.txt
+          cd ../candidate
+          sha256sum *.bin > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: E1002-low-power-candidate-UNTESTED
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30
