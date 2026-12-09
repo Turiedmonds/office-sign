@@ -104,3 +104,44 @@ dispatch = Path("shared/core/od_dispatch.c")
 edit(dispatch, "    case 0x0061u: return od_cmd_app_office_schedule(ctx, body);",
      "    case 0x0061u: return od_cmd_app_office_schedule(ctx, body);\n"
      "    case 0x0062u: return od_cmd_app_office_power(ctx, body);")
+
+# Keep the complete powered panel session outside automatic light sleep.
+# Covers boot, manual and autonomous updates, transfer abort and warm timeout.
+# DFS remains enabled; the DFS-only hardware test passed.
+if os.environ.get("GITHUB_REF_NAME") == "e1002-display-trace":
+    panel = target / "od_display_esp.cpp"
+    edit(panel, '#include "od_display_esp.h"', '#include "od_display_esp.h"\n#include "esp_pm.h"\n#include "esp_check.h"')
+    edit(panel, "static bool s_spi_raw_open;", """static esp_pm_lock_handle_t s_officePanelLock = nullptr;
+static bool s_officePanelHeld = false;
+static bool officeBoardSupported();
+
+static void officePanelPmAcquire()
+{
+    // The lock must exist before panel power/reset/SPI operations begin.
+    if (s_officePanelHeld) return;
+    if (!s_officePanelLock) {
+        ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "office_epd", &s_officePanelLock));
+    }
+    ESP_ERROR_CHECK(esp_pm_lock_acquire(s_officePanelLock));
+    s_officePanelHeld = true;
+}
+static void officePanelPmRelease()
+{
+    if (!s_officePanelHeld) return;
+    ESP_ERROR_CHECK(esp_pm_lock_release(s_officePanelLock));
+    s_officePanelHeld = false;
+}
+
+static bool s_spi_raw_open;""".replace("static bool officeBoardSupported();\n", ""))
+    edit(panel, "static void rail_on(void)\n{", "static void rail_on(void)\n{\n    officePanelPmAcquire();")
+    edit(panel, """    if (pwrmgmState == PWR_OFF) {
+        return;
+    }
+    od_watchdog_app_phase(OD_WDT_PHASE_FORCE_OFF);
+    pwrmgm(false);
+    od_watchdog_app_phase(OD_WDT_PHASE_IDLE_OFF);""", """    if (pwrmgmState != PWR_OFF) {
+        od_watchdog_app_phase(OD_WDT_PHASE_FORCE_OFF);
+        pwrmgm(false);
+        od_watchdog_app_phase(OD_WDT_PHASE_IDLE_OFF);
+    }
+    officePanelPmRelease();""")
