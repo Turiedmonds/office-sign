@@ -1,0 +1,13 @@
+name: Autonomous schedule tests
+on:
+  push:
+    branches: [autonomous-power-dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined firmware/test_schedule_core.cpp -o /tmp/schedule-test && /tmp/schedule-test
