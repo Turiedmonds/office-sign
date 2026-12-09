@@ -145,3 +145,16 @@ static bool s_spi_raw_open;""".replace("static bool officeBoardSupported();\n", 
         od_watchdog_app_phase(OD_WDT_PHASE_IDLE_OFF);
     }
     officePanelPmRelease();""")
+
+# E1002 uses GPIO19/20 for I2C, not the on-chip USB PHY. Its USB-C
+# connector goes through the separate CH340 UART bridge on GPIO43/44.
+# Release the shared pads in software only; do not modify any eFuse.
+if os.environ.get("GITHUB_REF_NAME") == "e1002-display-trace":
+    with Path("targets/esp32-idf/boards/_extuart.sdkconfig").open("a") as cfg:
+        cfg.write("\nCONFIG_ESP_CONSOLE_SECONDARY_NONE=y\n")
+    edit(main, '#include "e1002_scheduler.h"', '#include "e1002_scheduler.h"\n#include "hal/usb_serial_jtag_ll.h"')
+    edit(main, "    initio();", """    if (officeBoardSupported()) {
+        usb_serial_jtag_ll_phy_enable_pad(false);
+        od_log_info("Office RTC: native USB pads released for I2C");
+    }
+    initio();""")
