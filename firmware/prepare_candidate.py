@@ -13,10 +13,10 @@ p=Path("targets/esp32-idf/src/main.cpp")
 s=p.read_text()
 needle='    od_health_app_boot();'
 assert s.count(needle)==1
-s=s.replace(needle,'''    // Office Sign: use DFS and automatic light sleep; retain fast CPU on demand.
+s=s.replace(needle,'''    // Diagnostic A/B: hold CPU at 240 MHz and disable automatic light sleep.
 #if CONFIG_PM_ENABLE
     const esp_pm_config_t office_pm = {
-        .max_freq_mhz = 240, .min_freq_mhz = 40, .light_sleep_enable = true
+        .max_freq_mhz = 240, .min_freq_mhz = 240, .light_sleep_enable = false
     };
     const esp_err_t office_pm_result = esp_pm_configure(&office_pm);
     od_log_info("Office Sign power management result: %d", (int)office_pm_result);
