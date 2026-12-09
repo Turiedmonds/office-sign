@@ -15,6 +15,14 @@ constexpr uint8_t OFFICE_RTC_BUS = 0;
 constexpr uint8_t OFFICE_RTC_ADDRESS = 0x51;
 
 // Reply: status, opcode, version, RTC state, UTC seconds (uint32 little-endian).
+bool officeBoardSupported()
+{
+    const auto* bus = od_config_data_bus(&globalConfig, OFFICE_RTC_BUS);
+    return globalConfig.manufacturer_data.manufacturer_id == 1 &&
+           globalConfig.manufacturer_data.board_type == 13 &&
+           bus && bus->bus_type == OD_BUS_TYPE_I2C && bus->pin_1 == 20 && bus->pin_2 == 19;
+}
+
 enum class OfficeClockState : uint8_t { Invalid, Valid, IoError };
 OfficeClockState officeReadClock(uint32_t& utc)
 {
@@ -36,12 +44,7 @@ OfficeClockState officeReadClock(uint32_t& utc)
 
 extern "C" od_cmd_result_t od_cmd_app_office_clock(const od_cmd_ctx_t* ctx, od_span_t body)
 {
-    const auto* bus = od_config_data_bus(&globalConfig, OFFICE_RTC_BUS);
-    if (globalConfig.manufacturer_data.manufacturer_id != 1 ||
-        globalConfig.manufacturer_data.board_type != 13 ||
-        !bus || bus->bus_type != OD_BUS_TYPE_I2C || bus->pin_1 != 20 || bus->pin_2 != 19) {
-        return OD_CMD_UNKNOWN;
-    }
+    if (!officeBoardSupported()) return OD_CMD_UNKNOWN;
     if (ctx->rp.origin != OD_ORIGIN_BLE || !ctx->was_protected) {
         const uint8_t failure[] = {0xFF, OFFICE_CLOCK_OPCODE, 0xFE};
         od_reply_refusal(ctx->r, &ctx->rp, failure, sizeof(failure));

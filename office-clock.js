@@ -5,43 +5,76 @@ class OfficeClock {
     }
 
     receive(bytes) {
-        if (bytes[1] === 0x60) this.pending?.resolve(bytes);
+        if (this.pending && bytes[1] === this.pending.opcode) this.pending.resolve(bytes);
     }
 
     disconnect() {
         this.pending?.reject(new Error('Display disconnected'));
     }
 
-    async request(link, epoch) {
+    async exchange(link, frame) {
         if (!link?.isConnected || link.sec2Result !== 'sec2' || !link.sec2Link?.sealed) {
             throw new Error('Connect to the display over secure Bluetooth');
         }
         if (this.pending) throw new Error('Clock request already active');
 
-        const frame = new Uint8Array(epoch === undefined ? 3 : 7);
-        frame.set([0, 0x60, 1]);
-        if (epoch !== undefined) new DataView(frame.buffer).setUint32(3, epoch, true);
         let timeout;
         try {
-            const reply = await new Promise((resolve, reject) => {
-                this.pending = {resolve, reject};
+            return await new Promise((resolve, reject) => {
+                this.pending = {opcode: frame[1], resolve, reject};
                 timeout = setTimeout(() => reject(new Error('Clock response timed out')), 3000);
                 link.sendCommand(frame).catch(reject);
             });
-            if (reply[0] === 0xff && reply.length === 2) return {state: 'unsupported'};
-            if (reply[0] === 0xff && reply[2] === 2) throw new Error('RTC write or verification failed');
-            if (reply.length !== 8 || reply[0] !== 0 || reply[2] !== 1 || reply[3] > 2) {
-                throw new Error('Unexpected clock response');
-            }
-            const state = ['invalid', 'valid', 'unreachable'][reply[3]];
-            const utc = new DataView(reply.buffer, reply.byteOffset, reply.byteLength).getUint32(4, true);
-            if (state === 'valid' && (utc < 1767225600 || utc >= 4102444800)) {
-                throw new Error('Display returned an out-of-range clock reading');
-            }
-            return {state, utc};
         } finally {
             clearTimeout(timeout);
             this.pending = null;
+        }
+    }
+
+    async request(link, epoch) {
+        const frame = new Uint8Array(epoch === undefined ? 3 : 7);
+        frame.set([0, 0x60, 1]);
+        if (epoch !== undefined) new DataView(frame.buffer).setUint32(3, epoch, true);
+        const reply = await this.exchange(link, frame);
+        if (reply[0] === 0xff && reply.length === 2) return {state: 'unsupported'};
+        if (reply[0] === 0xff && reply[2] === 2) throw new Error('RTC write or verification failed');
+        if (reply.length !== 8 || reply[0] !== 0 || reply[2] !== 1 || reply[3] > 2) {
+            throw new Error('Unexpected clock response');
+        }
+        const state = ['invalid', 'valid', 'unreachable'][reply[3]];
+        const utc = new DataView(reply.buffer, reply.byteOffset, reply.byteLength).getUint32(4, true);
+        if (state === 'valid' && (utc < 1767225600 || utc >= 4102444800)) {
+            throw new Error('Display returned an out-of-range clock reading');
+        }
+        return {state, utc};
+
+    }
+
+    async scheduleMessage(link, operation, payload = []) {
+        const frame = new Uint8Array(4 + payload.length);
+        frame.set([0, 0x61, 1, operation]);
+        frame.set(payload, 4);
+        const reply = await this.exchange(link, frame);
+        if (reply[0] === 0xff && reply.length === 2) throw new Error('Schedule storage is unavailable on this firmware.');
+        if (reply[0] === 0xff && reply[2] === 2) throw new Error('Display could not save the schedule.');
+        if (reply.length !== 8 || reply[0] !== 0 || reply[2] !== 1 || reply[3] !== operation) {
+            throw new Error('Unexpected schedule response.');
+        }
+        return new DataView(reply.buffer, reply.byteOffset, reply.byteLength).getUint32(4, true);
+    }
+
+    async saveSchedule(link, record, revision) {
+        const offsetBytes = offset => [offset & 255, offset >>> 8];
+        for (let offset = 0; offset < record.length;) {
+            const chunk = record.subarray(offset, offset + 64);
+            const acknowledged = await this.scheduleMessage(link, 1, [...offsetBytes(offset), ...chunk]);
+            offset += chunk.length;
+            if (acknowledged !== offset) throw new Error('Display acknowledged the wrong schedule offset.');
+        }
+        const committed = await this.scheduleMessage(link, 2, offsetBytes(record.length));
+        const confirmed = await this.scheduleMessage(link, 0);
+        if (committed !== revision || confirmed !== revision) {
+            throw new Error('Could not confirm the saved schedule revision.');
         }
     }
 }

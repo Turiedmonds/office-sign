@@ -5,7 +5,8 @@ on:
     paths:
       - 'firmware/prepare_candidate.py'
       - 'firmware/prepare_clock.py'
-      - 'firmware/e1002_clock_command.h'
+      - 'firmware/e1002_*.h'
+      - 'firmware/schedule_*.h'
       - 'firmware/office_clock.h'
       - '.github/workflows/e1002-firmware.yml'
 permissions:
@@ -21,10 +22,11 @@ jobs:
       - name: Apply candidate
         run: |
           cd upstream
+          test "$(git rev-parse HEAD)" = 8cf27e2d2aaea9638e26ca20ad0e630340472353
           python3 ../firmware/prepare_candidate.py
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
             python3 ../firmware/prepare_clock.py
-            git add -N targets/esp32-idf/src/e1002_clock_command.h targets/esp32-idf/src/office_clock.h
+            git add -N targets/esp32-idf/src/e1002_*.h targets/esp32-idf/src/office_clock.h targets/esp32-idf/src/schedule_*.h
           fi
           git diff
       - name: Build and verify configuration
@@ -43,11 +45,29 @@ jobs:
           cp "$cfg" ../candidate/sdkconfig.txt
           git diff > ../candidate/source.patch
           git rev-parse HEAD > ../candidate/upstream-commit.txt
+          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
+            cp ../firmware/CLOCK-DEVELOPMENT.md ../FIRMWARE-RECOVERY.md ../candidate/
+            (
+              cd ..
+              set -x
+              for test in schedule_core office_clock schedule_record; do
+                g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined "firmware/test_${test}.cpp" -o "/tmp/${test}"
+                "/tmp/${test}"
+              done
+            ) > ../candidate/host-test-results.txt 2>&1
+          fi
           cd ../candidate
+          test "$(stat -c %s opendisplay-s3-n16r8-app.bin)" -le "$((0x640000))"
+          if python -m esptool --help | grep -q 'image-info'; then
+            info_command=image-info
+          else
+            info_command=image_info
+          fi
+          python -m esptool --chip esp32s3 "$info_command" opendisplay-s3-n16r8-app.bin > esp32s3-image-info.txt
           sha256sum *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'autonomous-power-dev' && 'E1002-clock-development-UNTESTED' || 'E1002-low-power-candidate-UNTESTED' }}
+          name: ${{ github.ref_name == 'autonomous-power-dev' && 'E1002-office-development-UNTESTED' || 'E1002-low-power-candidate-UNTESTED' }}
           path: candidate/
           if-no-files-found: error
           retention-days: 30
