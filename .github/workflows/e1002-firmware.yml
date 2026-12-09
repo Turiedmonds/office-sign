@@ -48,6 +48,9 @@ jobs:
           git rev-parse HEAD > ../candidate/upstream-commit.txt
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
             cp ../firmware/CLOCK-DEVELOPMENT.md ../FIRMWARE-RECOVERY.md ../candidate/
+            mkdir -p ../candidate/app
+            cp ../index.html ../office-clock.js ../office-schedule.js ../candidate/app/
+            git -C .. rev-parse HEAD > ../candidate/office-sign-commit.txt
             (
               cd ..
               set -x

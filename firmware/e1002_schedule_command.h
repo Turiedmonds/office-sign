@@ -64,7 +64,7 @@ extern "C" od_cmd_result_t od_cmd_app_office_schedule(const od_cmd_ctx_t* ctx, o
         const uint16_t minutes = uint16_t(body.p[3]) | (uint16_t(body.p[4]) << 8);
         if (!officeScheduleOverride(body.p[2], minutes, value)) error = 3;
     } else if (body.p[1] == 4 && body.n == 2) {
-        uint8_t status[27] = {0, OFFICE_SCHEDULE_OPCODE, OFFICE_SCHEDULE_VERSION, 4};
+        uint8_t status[43] = {0, OFFICE_SCHEDULE_OPCODE, OFFICE_SCHEDULE_VERSION, 4};
         officeScheduleDiagnostics(status + 4);
         od_reply(ctx->r, &ctx->rp, status, sizeof(status));
         return OD_CMD_OK;

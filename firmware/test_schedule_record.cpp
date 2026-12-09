@@ -16,7 +16,7 @@ int main() {
     assert(decide(schedule, schedule.valid_from, true).mode == Sleep);
     assert(decide(schedule, schedule.valid_from + 60, true).mode == Awake);
     assert(!decode_record(bytes, sizeof(bytes) - 1, schedule));
-    bytes[20] = 2;
+    bytes[20] = 3;
     assert(!decode_record(bytes, sizeof(bytes), schedule));
     bytes[20] = Awake;
     bytes[21] = 100;

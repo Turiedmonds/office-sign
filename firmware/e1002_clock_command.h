@@ -1,6 +1,7 @@
 #pragma once
 
 #include "office_clock.h"
+#include "nvs.h"
 #include "od_cmd_app.h"
 #include "od_hal_i2c.h"
 #include "od_reply.h"
@@ -40,7 +41,27 @@ OfficeClockState officeReadClock(uint32_t& utc)
     return OfficeClockState::Valid;
 }
 
+uint32_t officeLastClockSync()
+{
+    uint32_t lastSync = 0;
+    nvs_handle_t nvs;
+    if (nvs_open("office_sign", NVS_READONLY, &nvs) == ESP_OK) {
+        (void)nvs_get_u32(nvs, "clock_sync", &lastSync);
+        nvs_close(nvs);
+    }
+    return lastSync;
+}
+
 void officeClockChanged();
+
+static void rememberClockSync(uint32_t utc)
+{
+    nvs_handle_t nvs;
+    if (nvs_open("office_sign", NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u32(nvs, "clock_sync", utc) == ESP_OK) (void)nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+}
 
 extern "C" od_cmd_result_t od_cmd_app_office_clock(const od_cmd_ctx_t* ctx, od_span_t body)
 {
@@ -80,7 +101,10 @@ extern "C" od_cmd_result_t od_cmd_app_office_clock(const od_cmd_ctx_t* ctx, od_s
         return OD_CMD_NACK;
     }
 
-    if (body.n == 5) officeClockChanged();
+    if (body.n == 5) {
+        rememberClockSync(actual);
+        officeClockChanged();
+    }
     uint8_t response[] = {0, OFFICE_CLOCK_OPCODE, OFFICE_CLOCK_VERSION, uint8_t(state), 0, 0, 0, 0};
     for (unsigned i = 0; i < 4; ++i) response[i + 4] = uint8_t(actual >> (8 * i));
     od_reply(ctx->r, &ctx->rp, response, sizeof(response));

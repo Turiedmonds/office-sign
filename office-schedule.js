@@ -7,6 +7,7 @@ const OfficeSchedule = (() => {
     const dayMs = 86400000;
     const active = 0;
     const sleep = 1;
+    const offAwake = 2;
     const images = Object.freeze({in: 0, closed: 1, leave: 2, wfh: 3, away: 4});
 
     function localFields(ms) {
@@ -66,7 +67,7 @@ const OfficeSchedule = (() => {
             }
         }
 
-        const off = settings.deepSleep ? sleep : active;
+        const off = settings.deepSleep ? sleep : offAwake;
         let nextWorkingAbsence;
         const nextAbsences = new Map();
         for (let i = 49; i >= -14; --i) {

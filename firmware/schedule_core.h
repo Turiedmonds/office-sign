@@ -6,7 +6,7 @@ namespace office_schedule {
 constexpr size_t MAX_EVENTS = 128;
 constexpr int64_t MIN_TIME = 1767225600; // 2026-01-01 UTC
 constexpr int64_t MAX_TIME = 4102444800LL; // 2100-01-01 UTC
-enum Mode : uint8_t { Awake = 0, Sleep = 1 };
+enum Mode : uint8_t { Awake = 0, Sleep = 1, OffAwake = 2 };
 struct Event { int64_t at; Mode mode; uint8_t image; };
 struct Schedule {
     bool enabled;
@@ -21,11 +21,11 @@ struct Decision { Mode mode; uint8_t image; int64_t next_at; bool valid; bool ov
 inline bool valid(const Schedule& s) {
     if (s.count > MAX_EVENTS || s.valid_from < MIN_TIME ||
         s.valid_until > MAX_TIME || s.valid_from >= s.valid_until ||
-        s.initial_mode > Sleep) return false;
+        s.initial_mode > OffAwake) return false;
     int64_t previous = s.valid_from;
     for (size_t i = 0; i < s.count; ++i) {
         const Event& e = s.events[i];
-        if (e.at <= previous || e.at >= s.valid_until || e.mode > Sleep) return false;
+        if (e.at <= previous || e.at >= s.valid_until || e.mode > OffAwake) return false;
         previous = e.at;
     }
     return true;

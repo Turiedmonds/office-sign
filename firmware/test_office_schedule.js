@@ -30,7 +30,7 @@ const absence = compile(settings, [
 assert.equal(absence.events[1].image, 2);
 assert.equal(absence.events[2].image, 3);
 assert.equal(absence.events[3].image, 0);
-assert.equal(compile({...settings, deepSleep: false}, [], noHolidays, friday).initial.mode, 0);
+assert.equal(compile({...settings, deepSleep: false}, [], noHolidays, friday).initial.mode, 2);
 assert.equal(compile({...settings, auto: false}, [], noHolidays, friday).enabled, false);
 
 const packet = encode({enabled: true, from: 1784002816, until: 1784002936,

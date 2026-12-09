@@ -22,7 +22,7 @@ inline bool image_valid(uint8_t image) {
 inline bool decode_record(const uint8_t* bytes, size_t length, Schedule& output) {
     if (!bytes || length < RECORD_HEADER || length > MAX_RECORD_BYTES ||
         (length - RECORD_HEADER) % EVENT_BYTES != 0 ||
-        bytes[0] != 1 || bytes[1] > 1 || bytes[2] > Sleep || !image_valid(bytes[3])) {
+        bytes[0] != 1 || bytes[1] > 1 || bytes[2] > OffAwake || !image_valid(bytes[3])) {
         return false;
     }
 
@@ -37,7 +37,7 @@ inline bool decode_record(const uint8_t* bytes, size_t length, Schedule& output)
     if (candidate.revision == 0) return false;
     for (size_t i = 0; i < candidate.count; ++i) {
         const uint8_t* event = bytes + RECORD_HEADER + i * EVENT_BYTES;
-        if (event[4] > Sleep || !image_valid(event[5])) return false;
+        if (event[4] > OffAwake || !image_valid(event[5])) return false;
         candidate.events[i] = {read_u32(event), static_cast<Mode>(event[4]), event[5]};
     }
     if (!valid(candidate)) return false;

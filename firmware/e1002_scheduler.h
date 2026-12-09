@@ -16,6 +16,7 @@
 enum class OfficeClockState : uint8_t { Invalid, Valid, IoError };
 bool officeBoardSupported();
 OfficeClockState officeReadClock(uint32_t& utc);
+uint32_t officeLastClockSync();
 
 static bool s_officeBoard;
 static bool s_officeButtonWake;
@@ -39,7 +40,8 @@ static uint64_t officeMicros() { return static_cast<uint64_t>(esp_timer_get_time
 void officeScheduleChanged()
 {
     s_officeNeedLoad = true;
-    s_officeEvaluateAt = 0;
+    // Leave time for the app to read back the committed revision before applying it.
+    s_officeEvaluateAt = officeMicros() + 5000000;
     s_officeRenderFailed = false;
     s_officeSleepUntil = 0;
 }
@@ -116,12 +118,24 @@ bool officeScheduleOverride(uint8_t operation, uint16_t minutes, uint32_t& until
     uint32_t now = 0;
     if (officeReadClock(now) != OfficeClockState::Valid) return false;
     if (operation == 1 && minutes >= 5 && minutes <= 720) {
-        s_officeOverrideUntil = now + uint32_t(minutes) * 60;
+        const auto current = office_schedule::decide(s_officeSchedule, now, true);
+        uint32_t base = now;
+        if (current.valid && current.mode == office_schedule::Awake) {
+            for (size_t i = 0; i < s_officeSchedule.count; ++i) {
+                const auto& event = s_officeSchedule.events[i];
+                if (event.at > now && event.mode != office_schedule::Awake) {
+                    base = uint32_t(event.at);
+                    break;
+                }
+            }
+        }
+        if (s_officeOverrideUntil > base) base = s_officeOverrideUntil;
+        s_officeOverrideUntil = base + uint32_t(minutes) * 60;
         s_officeSleepUntil = 0;
         until = s_officeOverrideUntil;
     } else if (operation == 2 && !minutes && !s_officeNeedLoad) {
-        const auto decision = office_schedule::decide(s_officeSchedule, now, true);
-        if (!decision.valid) return false;
+        if (!office_schedule::valid(s_officeSchedule) || now < s_officeSchedule.valid_from ||
+            now >= s_officeSchedule.valid_until) return false;
         int64_t wake = s_officeSchedule.valid_until;
         for (size_t i = 0; i < s_officeSchedule.count; ++i) {
             const auto& event = s_officeSchedule.events[i];
@@ -160,7 +174,7 @@ static void officeSchedulerTick()
         (void)office_plan::load(s_officeSchedule);
     }
     uint32_t now = 0;
-    if (!s_officeSchedule.enabled ||
+    if ((!s_officeSchedule.enabled && !s_officeSleepUntil) ||
         officeReadClock(now) != OfficeClockState::Valid) {
         s_officeEvaluateAt = UINT64_MAX;
         return;
@@ -170,16 +184,16 @@ static void officeSchedulerTick()
         s_officeOverrideUntil = now + 90 * 60;
     }
     auto decision = office_schedule::decide(s_officeSchedule, now, true, s_officeOverrideUntil);
-    if (!decision.valid) {
-        s_officeEvaluateAt = UINT64_MAX;
-        return;
-    }
     if (s_officeSleepUntil > now) {
         if (officeMicros() < s_officeSleepAfter) {
             s_officeEvaluateAt = s_officeSleepAfter;
             return;
         }
         decision = {office_schedule::Sleep, 1, s_officeSleepUntil, true, false};
+    }
+    if (!decision.valid) {
+        s_officeEvaluateAt = UINT64_MAX;
+        return;
     }
     if (decision.image != 255 &&
         (decision.image != s_officeShown || s_officeShownRevision != s_officeSchedule.revision)) {
@@ -223,14 +237,37 @@ void officeScheduleDiagnostics(uint8_t* response)
     const bool clockValid = officeReadClock(now) == OfficeClockState::Valid;
     const auto decision = office_schedule::decide(s_officeSchedule, now, clockValid,
                                                     s_officeOverrideUntil);
+    uint32_t nextSleep = 0;
+    uint32_t nextWorkingWake = 0;
+    if (decision.valid) {
+        for (size_t i = 0; i < s_officeSchedule.count; ++i) {
+            const auto& event = s_officeSchedule.events[i];
+            if (event.at <= now) continue;
+            if (event.mode == office_schedule::Sleep && !nextSleep &&
+                (!decision.overridden || event.at >= s_officeOverrideUntil)) {
+                nextSleep = uint32_t(event.at);
+            }
+            if (event.mode == office_schedule::Awake && !nextWorkingWake) {
+                nextWorkingWake = uint32_t(event.at);
+            }
+        }
+    }
+    if (decision.overridden &&
+        office_schedule::decide(s_officeSchedule, s_officeOverrideUntil, true).mode ==
+            office_schedule::Sleep &&
+        (!nextSleep || s_officeOverrideUntil < nextSleep)) {
+        nextSleep = s_officeOverrideUntil;
+    }
     response[0] = (s_officeSchedule.enabled ? 1 : 0) | (decision.valid ? 2 : 0) |
                   (decision.overridden ? 4 : 0) | (s_officeRenderFailed ? 8 : 0);
     response[1] = s_officeWakeReason;
     response[2] = s_officeShown;
     const uint32_t values[] = {s_officeSchedule.revision,
                                uint32_t(decision.next_at), uint32_t(s_officeSchedule.valid_until),
-                               s_officeLastSleepSeconds, s_officeOverrideUntil};
-    for (unsigned word = 0; word < 5; ++word) {
+                               s_officeLastSleepSeconds, s_officeOverrideUntil,
+                               nextSleep, nextWorkingWake, s_officeSleepUntil,
+                               officeLastClockSync()};
+    for (unsigned word = 0; word < sizeof(values) / sizeof(values[0]); ++word) {
         for (unsigned byte = 0; byte < 4; ++byte) {
             response[3 + word * 4 + byte] = uint8_t(values[word] >> (8 * byte));
         }

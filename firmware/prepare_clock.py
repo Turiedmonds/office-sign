@@ -43,6 +43,14 @@ if body.count(old) != 1:
     raise RuntimeError("Unexpected deep-sleep guard")
 main.write_text(body.replace(old, old + " &&\n        !(s_officeBoard && force && overrideSleepSeconds)"))
 
+insert(main, "    const LinkId displaced = linkMarkTerminal();\n    abortToKnownState(\"deep sleep\"",
+       """    if (s_officeBoard && force && overrideSleepSeconds &&
+        esp_sleep_enable_timer_wakeup(uint64_t(overrideSleepSeconds) * 1000000) != ESP_OK) {
+        od_log_warn("Office Sign could not arm the sleep timer; keeping Bluetooth available");
+        return;
+    }
+""")
+
 display = target / "display_service.cpp"
 insert(display, 'extern "C" bool od_xfer_app_refresh(',
        "void officeManualRefresh();\n\n")
