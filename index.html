@@ -60,10 +60,12 @@ input:not([type=checkbox]),select{background:#080808;border:1px solid #777;color
 <button class="wide" id="stageSchedule" disabled>Save schedule to display</button>
 <div class="grid">
 <button id="deviceDiagnostics" disabled>Read device status</button>
+<button id="devicePower" disabled>Read power report</button>
 <button id="resumeSchedule" disabled>Resume schedule</button>
 <button id="sleepNow" disabled>Sleep now</button>
 <button id="extendHours" disabled>Extend by 1 hour</button>
 </div>
+<pre id="powerReport" style="white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></pre>
 <p id="scheduleInfo" aria-live="polite">Connect to read the display’s saved schedule.</p>
 </details><div class="panel"><h2>Battery</h2><label>Low battery warning (%)<input id="threshold" type="number" min="5" max="50"></label><button id="saveThreshold">Save warning level</button><details><summary>Battery history</summary><p id="history"></p><button id="clearHistory">Clear battery history</button></details><details><summary>About battery readings</summary><p>~ indicates an estimate calculated from measured battery voltage using Seeed’s battery curve. A reading without ~ is a device-reported charge estimate. Neither is a guarantee of remaining runtime. Readings may vary with charging, temperature and load.</p></details></div><details class="panel" id="statsPanel"><summary>Battery &amp; connection statistics</summary><p class="muted">Recorded on this phone from v3.4 onward. Automatic recharge detection from v3.5. No extra Bluetooth polling. Connection times are observed estimates; iOS can suspend background events.</p><pre id="statsReport" style="font:13px system-ui;line-height:1.65"></pre><button class="wide" id="copyStats">Copy Report</button><p class="muted" id="copyStatsNote" role="status"></p></details><details class="panel"><summary>Connection diagnostics</summary><pre id="log"></pre></details><details class="panel"><summary>About</summary><p>Office Sign v3.13 development · Calendar edits stay on this phone until you save the schedule to the display.</p><p>Single tap selects a status. Double tap sends its default sign immediately. Update Display sends your edited preview.</p><p>Auto-connect uses your previously authorised display where supported. Disconnect pauses auto-connect until you tap Connect again.</p></details></div></main>
 <script>
@@ -166,12 +168,25 @@ document.addEventListener('visibilitychange',()=>{if(stats.active){if(document.h
 window.addEventListener('pagehide',()=>{if(stats.active){stats.active.last=Date.now();stats.active.hidden=true;saveStats()}});
 function note(s){$('connection').textContent=s;$('connectionDot').className='dot '+(ready?'online':busy?'pending':'')}function log(s){$('log').textContent=($('log').textContent+'\n'+s).slice(-6000)}
 const officeClock = new OfficeClock();
+const lastAutomaticDeviceRead = new Map();
+function refreshAfterConnection(instance) {
+    const id = instance.device?.id;
+    if (!id || !batteryInfoFresh(id)) {
+        if (id) lastAutomaticDeviceRead.set(id, Date.now());
+        void battery().then(() => {
+            if (ble === instance && ready) return checkOfficeClock(false, true);
+        });
+    }
+}
+function batteryInfoFresh(id) {
+    return Date.now() - (lastAutomaticDeviceRead.get(id) || 0) < 5 * 60000;
+}
 const automationSettings = read('office.deviceAutomation.v1', {auto: false, deepSleep: true});
 $('autoDevice').checked = automationSettings.auto;
 $('deepSleep').checked = automationSettings.deepSleep;
 $('morningStatus').value = automationSettings.morning || 'in';
 $('eveningStatus').value = automationSettings.evening || 'closed';
-const deviceControlIds = ['readClock', 'syncClock', 'stageSchedule', 'deviceDiagnostics',
+const deviceControlIds = ['readClock', 'syncClock', 'stageSchedule', 'deviceDiagnostics', 'devicePower',
                           'resumeSchedule', 'sleepNow', 'extendHours'];
 const nzClockFormat = new Intl.DateTimeFormat('en-NZ', {
     timeZone: 'Pacific/Auckland', dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23'
@@ -253,7 +268,6 @@ async function deviceScheduleAction(operation, minutes = 0) {
             const info = [
                 'Read from display at ' + nzClockFormat.format(Date.now()),
                 'Firmware ' + firmware,
-                'Build settings: 40–240 MHz, automatic light sleep, BLE modem sleep',
                 result.enabled ? result.valid ? 'Automatic scheduling active' : 'Saved schedule needs attention' : 'Automatic scheduling off',
                 result.revision ? 'Revision ' + result.revision : 'No saved revision',
                 result.nextSleep ? 'Next scheduled sleep ' + format(result.nextSleep) : '',
@@ -282,6 +296,23 @@ async function deviceScheduleAction(operation, minutes = 0) {
         }
     }
 }
+$('devicePower').onclick = async () => {
+    if (!ready || busy) return;
+    busy = true;
+    controls();
+    const instance = ble;
+    try {
+        const report = await officeClock.powerReport(instance);
+        $('powerReport').textContent = 'Snapshot at ' + nzClockFormat.format(Date.now()) + '\n' + report;
+    } catch (error) {
+        $('powerReport').textContent = error.message;
+    } finally {
+        if (instance === ble && ready) {
+            busy = false;
+            controls();
+        }
+    }
+};
 $('deviceDiagnostics').onclick = () => deviceScheduleAction(0);
 $('resumeSchedule').onclick = () => deviceScheduleAction(3);
 $('sleepNow').onclick = () => deviceScheduleAction(2);
@@ -290,7 +321,7 @@ function controls(){ $('connect').disabled=busy;$('send').disabled=!ready||busy;
 function showBattery(){let a=history[history.length-1];$('batteryPercent').textContent=a?(a.estimated?'~':'')+a.percent+'%':'—';$('batteryFill').style.width=a?Math.max(0,Math.min(100,a.percent))+'%':'0%';$('batteryFill').style.background=a&&a.percent<=threshold?'#ef6b68':a&&a.percent<=40?'#e9b65c':'#d4af37';$('batteryRead').title=a?'Last reading '+new Date(a.at).toLocaleString('en-NZ')+' · tap to refresh':'Refresh battery reading';$('batteryInfo').textContent=a?(a.percent<=threshold?'LOW BATTERY · ':'')+a.voltage.toFixed(2)+' V · '+new Date(a.at).toLocaleString('en-NZ',{hour12:false})+' · last reading': 'No battery reading yet';$('history').textContent=history.slice(-10).reverse().map(a=>new Date(a.at).toLocaleString('en-NZ',{hour12:false})+' — '+(a.estimated?'~':'')+a.percent+'%').join('\n');$('history').style.whiteSpace='pre-line'}
 async function battery(){if(!ready||busy)return;busy=true;controls();try{let d=await OpenDisplayMsd.readAndDecodeFromBle(ble,OpenDisplayMsd.extractMsdOptsFromParsedConfig(parsed));if(!(d.batteryVoltageV>0))throw Error('No battery voltage');let measured=d.bq27220Packed&&d.bq27220Packed.valid;let percent=measured?d.bq27220Packed.percent:OpenDisplayBattery.voltageToPercent(d.batteryVoltageV*1000,OpenDisplayBattery.CapacityEstimator.SEEED_LI_ION);const sample={at:Date.now(),percent,voltage:d.batteryVoltageV,estimated:!measured,charging:measured&&typeof d.bq27220Packed.charging==='boolean'?d.bq27220Packed.charging:null};observeCharge(sample);history.push(sample);history=history.slice(-200);store('office.battery.v2',history);showBattery();touchStat();refreshReminder();if($('statsPanel').open)renderStats()}catch(e){$('batteryInfo').textContent='Battery read unavailable: '+e.message;log(e.message)}finally{busy=false;controls()}}
 $('batteryRead').onclick=battery;$('threshold').value=threshold;$('saveThreshold').onclick=()=>{threshold=Math.max(5,Math.min(50,Number($('threshold').value)||20));store('office.threshold',threshold);showBattery()};$('clearHistory').onclick=()=>{if(confirm('Clear battery history?')){history=[];store('office.battery.v2',history);showBattery()}};
-async function prepare(){busy=true;ready=false;controls();const instance=ble;note('Securing connection…');try{if(!instance||!instance.isConnected)throw Error('Disconnected');if(instance.sec2Result!=='sec2'){for(let i=0;i<2&&instance.isConnected&&instance.sec2Result!=='sec2';i++){await new Promise(r=>setTimeout(r,900));instance.sec2Result=await OpenDisplaySec2Page.secure(instance,{ask:async()=>null,confirmDowngrade:async()=>false})}if(instance.sec2Result!=='sec2')throw Error('Secure session unavailable')}note('Reading display configuration…');await ble.loadYAMLConfig('https://cdn.jsdelivr.net/gh/OpenDisplay/opendisplay.org@caf3f28b5e3a973c90efc4d5ba8b8dae4b53507e/httpdocs/firmware/toolbox/config.yaml');const bytes=await new Promise((resolve,reject)=>{ble.readConfig((v,e)=>e?reject(e):resolve(v)).catch(reject)});parsed=ble.parseConfigBytes(bytes);cfg=ble.extractDisplayConfig(parsed);if(!cfg||cfg.pixelWidth!==800||cfg.pixelHeight!==480)throw Error('Unexpected display configuration');ready=true;if(savedDisplay?.deviceId&&instance.device?.id&&savedDisplay.deviceId!==instance.device.id){savedDisplay=null;lastSent='';updatePreviewState()}startStat(instance);if(ble.device)store('office.device.v3',{id:ble.device.id,name:ble.device.name});note('Connected · 800 × 480');}catch(e){log(e.message);ready=false;note('Connection incomplete');if(ble===instance&&instance){try{await instance.disconnect()}catch(_){}if(autoConnect&&!document.hidden)scheduleReconnect()}}finally{busy=false;controls();if(ready){retryCount=0;clearTimeout(retryTimer);retryTimer=null;void battery().then(()=>checkOfficeClock(false,true))}}}
+async function prepare(){busy=true;ready=false;controls();const instance=ble;note('Securing connection…');try{if(!instance||!instance.isConnected)throw Error('Disconnected');if(instance.sec2Result!=='sec2'){for(let i=0;i<2&&instance.isConnected&&instance.sec2Result!=='sec2';i++){await new Promise(r=>setTimeout(r,900));instance.sec2Result=await OpenDisplaySec2Page.secure(instance,{ask:async()=>null,confirmDowngrade:async()=>false})}if(instance.sec2Result!=='sec2')throw Error('Secure session unavailable')}note('Reading display configuration…');await ble.loadYAMLConfig('https://cdn.jsdelivr.net/gh/OpenDisplay/opendisplay.org@caf3f28b5e3a973c90efc4d5ba8b8dae4b53507e/httpdocs/firmware/toolbox/config.yaml');const bytes=await new Promise((resolve,reject)=>{ble.readConfig((v,e)=>e?reject(e):resolve(v)).catch(reject)});parsed=ble.parseConfigBytes(bytes);cfg=ble.extractDisplayConfig(parsed);if(!cfg||cfg.pixelWidth!==800||cfg.pixelHeight!==480)throw Error('Unexpected display configuration');ready=true;if(savedDisplay?.deviceId&&instance.device?.id&&savedDisplay.deviceId!==instance.device.id){savedDisplay=null;lastSent='';updatePreviewState()}startStat(instance);if(ble.device)store('office.device.v3',{id:ble.device.id,name:ble.device.name});note('Connected · 800 × 480');}catch(e){log(e.message);ready=false;note('Connection incomplete');if(ble===instance&&instance){try{await instance.disconnect()}catch(_){}if(autoConnect&&!document.hidden)scheduleReconnect()}}finally{busy=false;controls();if(ready){retryCount=0;clearTimeout(retryTimer);retryTimer=null;refreshAfterConnection(instance)}}}
 let autoConnect=read('office.autoConnect.v3',true),remembered=read('office.device.v3',null),looking=false,chooseNext=false,lastAutoAttempt=0,retryCount=0,retryTimer=null;
 function makeBLE(){const instance=new OpenDisplayBLE({deviceNamePrefix:'OD',configYAMLPath:'https://cdn.jsdelivr.net/gh/OpenDisplay/opendisplay.org@caf3f28b5e3a973c90efc4d5ba8b8dae4b53507e/httpdocs/firmware/toolbox/config.yaml',maxReconnectAttempts:2,onNotification:bytes=>officeClock.receive(bytes),onLog:s=>log(s),onConnect:()=>{if(ble!==instance)return;if(instance.device){remembered={id:instance.device.id,name:instance.device.name};store('office.device.v3',remembered)}void prepare()},onDisconnect:()=>{if(ble!==instance)return;officeClock.disconnect();$('clockInfo').textContent='Connect to read the display clock.';
 $('scheduleInfo').textContent='Disconnected · use a physical button if the display is asleep.';endStat('Disconnect event');lastSent='';ready=false;busy=false;note('Disconnected');controls();if(autoConnect&&!document.hidden)scheduleReconnect()},onError:e=>log(String(e?.message||e||'No error details'))});return instance}

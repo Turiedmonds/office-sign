@@ -4,7 +4,7 @@ const vm = require('node:vm');
 
 const Channel = vm.runInNewContext(
     fs.readFileSync(require.resolve('../office-clock.js'), 'utf8') + '\nOfficeClock',
-    {setTimeout, clearTimeout}
+    {setTimeout, clearTimeout, TextDecoder}
 );
 
 async function test() {
@@ -49,6 +49,16 @@ async function test() {
     await assert.rejects(channel.request({...link, sec2Link: {sealed: false}}), /secure Bluetooth/);
     const oldLink = {...link, async sendCommand() { channel.receive(Uint8Array.of(0xff, 0x60)); }};
     assert.equal((await channel.request(oldLink)).state, 'unsupported');
+    const reportLink = {...link, async sendCommand(frame) {
+        assert.equal(frame[1], 0x62);
+        const page = frame[3];
+        channel.receive(Uint8Array.of(0, 0x62, 1, page, page === 0 ? 1 : 0, page === 0 ? 65 : 66));
+    }};
+    assert.equal(await channel.powerReport(reportLink), 'AB');
+    const invalidReport = {...link, async sendCommand() {
+        channel.receive(Uint8Array.of(0, 0x62, 1, 8, 0, 65));
+    }};
+    await assert.rejects(channel.powerReport(invalidReport), /Unexpected power report/);
     const droppingLink = {...link, async sendCommand() { channel.disconnect(); }};
     await assert.rejects(channel.request(droppingLink), /disconnected/);
 }

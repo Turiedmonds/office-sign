@@ -75,6 +75,22 @@ class OfficeClock {
         };
     }
 
+    async powerReport(link) {
+        const chunks = [];
+        for (let page = 0; page < 43; ++page) {
+            const frame = Uint8Array.of(0, 0x62, 1, page);
+            const reply = await this.exchange(link, frame);
+            if (reply[0] === 0xff) throw new Error('The display did not provide a power report.');
+            if (reply.length < 6 || reply.length > 101 || reply[0] !== 0 ||
+                reply[2] !== 1 || reply[3] !== page || reply[4] > 1) {
+                throw new Error('Unexpected power report response.');
+            }
+            chunks.push(...reply.subarray(5));
+            if (!reply[4]) return new TextDecoder().decode(Uint8Array.from(chunks));
+        }
+        throw new Error('Power report exceeded its size limit.');
+    }
+
     async saveSchedule(link, record, revision) {
         const offsetBytes = offset => [offset & 255, offset >>> 8];
         for (let offset = 0; offset < record.length;) {

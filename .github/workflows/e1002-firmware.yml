@@ -5,6 +5,7 @@ on:
     paths:
       - 'firmware/prepare_candidate.py'
       - 'firmware/prepare_clock.py'
+      - 'firmware/prepare_power_audit.py'
       - 'firmware/e1002_*.h'
       - 'firmware/schedule_*.h'
       - 'firmware/office_image_*.h'
@@ -27,6 +28,7 @@ jobs:
           python3 ../firmware/prepare_candidate.py
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
             python3 ../firmware/prepare_clock.py
+            python3 ../firmware/prepare_power_audit.py
             git add -N targets/esp32-idf/src/e1002_*.h targets/esp32-idf/src/office_clock.h targets/esp32-idf/src/schedule_*.h targets/esp32-idf/src/office_image_*.h
           fi
           git diff
@@ -47,7 +49,8 @@ jobs:
           git diff > ../candidate/source.patch
           git rev-parse HEAD > ../candidate/upstream-commit.txt
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
-            cp ../firmware/CLOCK-DEVELOPMENT.md ../FIRMWARE-RECOVERY.md ../candidate/
+            cp ../firmware/CLOCK-DEVELOPMENT.md ../firmware/POWER-AUDIT.md ../firmware/prepare_power_audit.py ../FIRMWARE-RECOVERY.md ../candidate/
+            grep -Fx CONFIG_PM_PROFILING=y "$cfg"
             mkdir -p ../candidate/app
             cp ../index.html ../office-clock.js ../office-schedule.js ../candidate/app/
             git -C .. rev-parse HEAD > ../candidate/office-sign-commit.txt

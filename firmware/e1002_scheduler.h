@@ -27,12 +27,10 @@ static uint32_t s_officeOverrideUntil;
 static uint32_t s_officeSleepUntil;
 static uint64_t s_officeSleepAfter;
 static uint8_t s_officeShown = 255;
-static uint32_t s_officeShownRevision;
 static bool s_officeRenderFailed;
 static uint8_t s_officeWakeReason;
 static uint32_t s_officeLastSleepSeconds;
 RTC_DATA_ATTR static uint8_t s_officeBeforeSleepImage = 255;
-RTC_DATA_ATTR static uint32_t s_officeBeforeSleepRevision;
 RTC_DATA_ATTR static uint32_t s_officeSleptAt;
 
 static uint64_t officeMicros() { return static_cast<uint64_t>(esp_timer_get_time()); }
@@ -108,7 +106,6 @@ static void officeSchedulerBoot(bool slept, bool button)
     }
     if (slept) {
         s_officeShown = s_officeBeforeSleepImage;
-        s_officeShownRevision = s_officeBeforeSleepRevision;
     }
 }
 
@@ -195,20 +192,17 @@ static void officeSchedulerTick()
         s_officeEvaluateAt = UINT64_MAX;
         return;
     }
-    if (decision.image != 255 &&
-        (decision.image != s_officeShown || s_officeShownRevision != s_officeSchedule.revision)) {
+    if (decision.image != 255 && decision.image != s_officeShown) {
         if (!officeShow(decision.image)) {
             s_officeRenderFailed = true;
             return;
         }
         s_officeShown = decision.image;
-        s_officeShownRevision = s_officeSchedule.revision;
-    }
-
-    // Re-read after a full colour refresh, which can take tens of seconds.
-    if (officeReadClock(now) != OfficeClockState::Valid) {
-        s_officeEvaluateAt = UINT64_MAX;
-        return;
+        // Re-read only after a colour refresh, which can take tens of seconds.
+        if (officeReadClock(now) != OfficeClockState::Valid) {
+            s_officeEvaluateAt = UINT64_MAX;
+            return;
+        }
     }
     if (decision.next_at <= now) {
         s_officeEvaluateAt = 0;
@@ -219,7 +213,6 @@ static void officeSchedulerTick()
         !od_rxq_pending() && !od_txq_depth() && !transferActive()) {
         // Reuse OpenDisplay's panel, secure-link and wake-button teardown.
         s_officeBeforeSleepImage = s_officeShown;
-        s_officeBeforeSleepRevision = s_officeShownRevision;
         s_officeSleptAt = now;
         enterDeepSleep(true, remaining);
         // A health/claim/power gate can decline the request.
