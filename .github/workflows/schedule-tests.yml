@@ -11,3 +11,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined firmware/test_schedule_core.cpp -o /tmp/schedule-test && /tmp/schedule-test
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined firmware/test_office_clock.cpp -o /tmp/clock-test && /tmp/clock-test
