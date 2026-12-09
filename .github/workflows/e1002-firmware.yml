@@ -26,7 +26,7 @@ jobs:
           cd upstream
           test "$(git rev-parse HEAD)" = 8cf27e2d2aaea9638e26ca20ad0e630340472353
           python3 ../firmware/prepare_candidate.py
-          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
+          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ] || [ "${GITHUB_REF_NAME}" = e1002-display-trace ]; then
             python3 ../firmware/prepare_clock.py
             python3 ../firmware/prepare_power_audit.py
             git add -N targets/esp32-idf/src/e1002_*.h targets/esp32-idf/src/office_clock.h targets/esp32-idf/src/schedule_*.h targets/esp32-idf/src/office_image_*.h
@@ -38,23 +38,27 @@ jobs:
           cd upstream
           git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh"
-          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
+          board=s3-n16r8
+          if [ "${GITHUB_REF_NAME}" = e1002-display-trace ]; then
+            board=s3-n16r8-extuart
+          fi
+          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ] || [ "${GITHUB_REF_NAME}" = e1002-display-trace ]; then
             test "$(git -C "$IDF_PATH" describe --tags --exact-match HEAD)" = v5.5.4
             test "$(git -C "$IDF_PATH" diff --name-only)" = components/esp_pm/pm_impl.c
-            OD_IDF_VERSION_CHECK=warn OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+            OD_IDF_VERSION_CHECK=warn OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh "$board"
           else
-            OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+            OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh "$board"
           fi
-          cfg=targets/esp32-idf/build/s3-n16r8/sdkconfig
+          cfg=targets/esp32-idf/build/$board/sdkconfig
           for key in CONFIG_PM_ENABLE CONFIG_FREERTOS_USE_TICKLESS_IDLE CONFIG_BT_CTRL_MODEM_SLEEP CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP; do
             grep -Fx "$key=y" "$cfg"
           done
           mkdir -p ../candidate
-          cp release/opendisplay-s3-n16r8-app.bin ../candidate/
+          cp "release/opendisplay-$board-app.bin" ../candidate/opendisplay-s3-n16r8-app.bin
           cp "$cfg" ../candidate/sdkconfig.txt
           git diff > ../candidate/source.patch
           git rev-parse HEAD > ../candidate/upstream-commit.txt
-          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
+          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ] || [ "${GITHUB_REF_NAME}" = e1002-display-trace ]; then
             cp ../firmware/CLOCK-DEVELOPMENT.md ../firmware/POWER-AUDIT.md ../firmware/prepare_power_audit.py ../FIRMWARE-RECOVERY.md ../candidate/
             grep -Fx CONFIG_PM_PROFILING=y "$cfg"
             git -C "$IDF_PATH" diff -- components/esp_pm/pm_impl.c > ../candidate/esp-idf-power-profiler.patch
@@ -82,7 +86,7 @@ jobs:
           sha256sum *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'autonomous-power-dev' && 'E1002-power-audit-HARDWARE-UNVERIFIED' || 'E1002-low-power-candidate-UNTESTED' }}
+          name: ${{ github.ref_name == 'e1002-display-trace' && 'E1002-display-trace' || github.ref_name == 'autonomous-power-dev' && 'E1002-power-audit-HARDWARE-UNVERIFIED' || 'E1002-low-power-candidate-UNTESTED' }}
           path: candidate/
           if-no-files-found: error
           retention-days: 30
