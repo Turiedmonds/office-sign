@@ -38,7 +38,13 @@ jobs:
           cd upstream
           git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh"
-          OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+          if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
+            test "$(git -C "$IDF_PATH" describe --tags --exact-match HEAD)" = v5.5.4
+            test "$(git -C "$IDF_PATH" diff --name-only)" = components/esp_pm/pm_impl.c
+            OD_IDF_VERSION_CHECK=warn OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+          else
+            OD_FW_VERSION=3.3.2 targets/esp32-idf/build.sh s3-n16r8
+          fi
           cfg=targets/esp32-idf/build/s3-n16r8/sdkconfig
           for key in CONFIG_PM_ENABLE CONFIG_FREERTOS_USE_TICKLESS_IDLE CONFIG_BT_CTRL_MODEM_SLEEP CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP; do
             grep -Fx "$key=y" "$cfg"
@@ -51,6 +57,8 @@ jobs:
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
             cp ../firmware/CLOCK-DEVELOPMENT.md ../firmware/POWER-AUDIT.md ../firmware/prepare_power_audit.py ../FIRMWARE-RECOVERY.md ../candidate/
             grep -Fx CONFIG_PM_PROFILING=y "$cfg"
+            git -C "$IDF_PATH" diff -- components/esp_pm/pm_impl.c > ../candidate/esp-idf-power-profiler.patch
+            cp targets/esp32-idf/sdkconfig.baselines/s3-n16r8.sdkconfig ../candidate/open-display-stock-sdkconfig.txt
             mkdir -p ../candidate/app
             cp ../index.html ../office-clock.js ../office-schedule.js ../candidate/app/
             git -C .. rev-parse HEAD > ../candidate/office-sign-commit.txt
@@ -74,7 +82,7 @@ jobs:
           sha256sum *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'autonomous-power-dev' && 'E1002-office-development-UNTESTED' || 'E1002-low-power-candidate-UNTESTED' }}
+          name: ${{ github.ref_name == 'autonomous-power-dev' && 'E1002-power-audit-HARDWARE-UNVERIFIED' || 'E1002-low-power-candidate-UNTESTED' }}
           path: candidate/
           if-no-files-found: error
           retention-days: 30
