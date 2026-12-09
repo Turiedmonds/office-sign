@@ -8,7 +8,6 @@
 
 extern struct od_config globalConfig;
 
-namespace {
 constexpr uint8_t OFFICE_CLOCK_OPCODE = 0x60;
 constexpr uint8_t OFFICE_CLOCK_VERSION = 1;
 constexpr uint8_t OFFICE_RTC_BUS = 0;
@@ -40,7 +39,8 @@ OfficeClockState officeReadClock(uint32_t& utc)
     utc = static_cast<uint32_t>(decoded);
     return OfficeClockState::Valid;
 }
-}
+
+void officeClockChanged();
 
 extern "C" od_cmd_result_t od_cmd_app_office_clock(const od_cmd_ctx_t* ctx, od_span_t body)
 {
@@ -80,6 +80,7 @@ extern "C" od_cmd_result_t od_cmd_app_office_clock(const od_cmd_ctx_t* ctx, od_s
         return OD_CMD_NACK;
     }
 
+    if (body.n == 5) officeClockChanged();
     uint8_t response[] = {0, OFFICE_CLOCK_OPCODE, OFFICE_CLOCK_VERSION, uint8_t(state), 0, 0, 0, 0};
     for (unsigned i = 0; i < 4; ++i) response[i + 4] = uint8_t(actual >> (8 * i));
     od_reply(ctx->r, &ctx->rp, response, sizeof(response));

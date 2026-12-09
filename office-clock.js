@@ -57,10 +57,20 @@ class OfficeClock {
         const reply = await this.exchange(link, frame);
         if (reply[0] === 0xff && reply.length === 2) throw new Error('Schedule storage is unavailable on this firmware.');
         if (reply[0] === 0xff && reply[2] === 2) throw new Error('Display could not save the schedule.');
-        if (reply.length !== 8 || reply[0] !== 0 || reply[2] !== 1 || reply[3] !== operation) {
+        if (reply[0] === 0xff && reply[2] === 3) throw new Error('Override needs a valid device clock and schedule.');
+        const expected = operation === 4 ? 27 : 8;
+        if (reply.length !== expected || reply[0] !== 0 || reply[2] !== 1 || reply[3] !== operation) {
             throw new Error('Unexpected schedule response.');
         }
-        return new DataView(reply.buffer, reply.byteOffset, reply.byteLength).getUint32(4, true);
+        const data = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        if (operation !== 4) return data.getUint32(4, true);
+        return {
+            enabled: Boolean(reply[4] & 1), valid: Boolean(reply[4] & 2),
+            overridden: Boolean(reply[4] & 4), refreshError: Boolean(reply[4] & 8),
+            wakeReason: reply[5], revision: data.getUint32(7, true),
+            nextAt: data.getUint32(11, true), expires: data.getUint32(15, true),
+            sleepSeconds: data.getUint32(19, true), overrideUntil: data.getUint32(23, true)
+        };
     }
 
     async saveSchedule(link, record, revision) {

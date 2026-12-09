@@ -7,6 +7,7 @@ on:
       - 'firmware/prepare_clock.py'
       - 'firmware/e1002_*.h'
       - 'firmware/schedule_*.h'
+      - 'firmware/office_image_*.h'
       - 'firmware/office_clock.h'
       - '.github/workflows/e1002-firmware.yml'
 permissions:
@@ -26,7 +27,7 @@ jobs:
           python3 ../firmware/prepare_candidate.py
           if [ "${GITHUB_REF_NAME}" = autonomous-power-dev ]; then
             python3 ../firmware/prepare_clock.py
-            git add -N targets/esp32-idf/src/e1002_*.h targets/esp32-idf/src/office_clock.h targets/esp32-idf/src/schedule_*.h
+            git add -N targets/esp32-idf/src/e1002_*.h targets/esp32-idf/src/office_clock.h targets/esp32-idf/src/schedule_*.h targets/esp32-idf/src/office_image_*.h
           fi
           git diff
       - name: Build and verify configuration

@@ -2,6 +2,10 @@
 
 #include "e1002_schedule_store.h"
 
+void officeScheduleChanged();
+bool officeScheduleOverride(uint8_t operation, uint16_t minutes, uint32_t& until);
+void officeScheduleDiagnostics(uint8_t* response);
+
 namespace {
 constexpr uint8_t OFFICE_SCHEDULE_OPCODE = 0x61;
 constexpr uint8_t OFFICE_SCHEDULE_VERSION = 1;
@@ -55,6 +59,15 @@ extern "C" od_cmd_result_t od_cmd_app_office_schedule(const od_cmd_ctx_t* ctx, o
             error = 2;
         }
         officeTransfer.length = 0;
+        if (!error) officeScheduleChanged();
+    } else if (body.p[1] == 3 && body.n == 5) {
+        const uint16_t minutes = uint16_t(body.p[3]) | (uint16_t(body.p[4]) << 8);
+        if (!officeScheduleOverride(body.p[2], minutes, value)) error = 3;
+    } else if (body.p[1] == 4 && body.n == 2) {
+        uint8_t status[27] = {0, OFFICE_SCHEDULE_OPCODE, OFFICE_SCHEDULE_VERSION, 4};
+        officeScheduleDiagnostics(status + 4);
+        od_reply(ctx->r, &ctx->rp, status, sizeof(status));
+        return OD_CMD_OK;
     } else {
         error = 1;
     }
